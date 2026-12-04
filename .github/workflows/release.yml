@@ -1,0 +1,78 @@
+name: Build platform releases
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: android
+          - os: macos-latest
+            target: ios
+          - os: windows-latest
+            target: windows
+          - os: macos-latest
+            target: macos
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate platform projects
+        run: flutter create --platforms=android,ios,windows,macos .
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Build Android APK
+        if: matrix.target == 'android'
+        run: flutter build apk --release
+      - name: Build iOS app bundle (unsigned)
+        if: matrix.target == 'ios'
+        run: flutter build ios --release --no-codesign
+      - name: Build Windows
+        if: matrix.target == 'windows'
+        run: flutter build windows --release
+      - name: Build macOS
+        if: matrix.target == 'macos'
+        run: flutter build macos --release
+      - name: Package Android
+        if: matrix.target == 'android'
+        run: |
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk dist/aura-android.apk
+      - name: Package iOS
+        if: matrix.target == 'ios'
+        run: |
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent build/ios/iphoneos/Runner.app dist/aura-ios.zip
+      - name: Package Windows
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/aura-windows.zip
+      - name: Package macOS
+        if: matrix.target == 'macos'
+        run: |
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/Runner.app dist/aura-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aura-${{ matrix.target }}
+          path: dist/*
+      - name: Attach packages to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
