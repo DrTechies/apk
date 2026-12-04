@@ -1,9 +1,7 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -19,10 +17,9 @@ void main() => runApp(const DialApp());
 
 class DialApp extends StatelessWidget {
   const DialApp({super.key});
-
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Dial',
+    title: 'Instant Dial',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       brightness: Brightness.dark,
@@ -42,63 +39,60 @@ class DialHome extends StatefulWidget {
 
 class _DialHomeState extends State<DialHome> {
   final codeController = TextEditingController();
-  final introController = TextEditingController();
-  bool automaticMode = false;
-  int titleTaps = 0;
   String status = 'Ready when you are';
   String? error;
   VoiceCall? call;
   bool inCall = false;
+  bool muted = false;
 
   @override
   void dispose() {
     codeController.dispose();
-    introController.dispose();
     call?.close();
     super.dispose();
   }
 
-  void tapTitle() {
-    titleTaps++;
-    if (titleTaps >= 7) {
-      titleTaps = 0;
-      setState(() => automaticMode = !automaticMode);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(automaticMode ? 'Automatic speech mode enabled' : 'Automatic speech mode disabled'),
-        behavior: SnackBarBehavior.floating,
-      ));
-    }
-  }
-
   Future<void> dial() async {
     final room = codeController.text.trim().toUpperCase();
-    if (room.length < 4) {
-      setState(() => error = 'Enter the private call code shared by your friend.');
+    if (!RegExp(r'^[A-Z0-9]{4,12}$').hasMatch(room)) {
+      setState(() => error = 'Use a 4–12 character code with letters or numbers.');
       return;
     }
     setState(() { error = null; status = 'Connecting…'; });
     try {
       final mic = await Permission.microphone.request();
-      if (!mic.isGranted) throw Exception('Microphone permission is required to call.');
+      if (!mic.isGranted) throw Exception('Microphone permission is required for calls.');
       final next = VoiceCall(
         room: room,
         onStatus: (s) { if (mounted) setState(() => status = s); },
         onConnected: () { if (mounted) setState(() => inCall = true); },
         onEnded: () { if (mounted) setState(() { inCall = false; call = null; }); },
+        onRemoteKeypad: (digit) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('The other person entered: $digit'), duration: const Duration(seconds: 1)));
+        },
       );
       call = next;
       await next.connect();
-      if (mounted) setState(() => inCall = true);
     } catch (e) {
       await call?.close();
       call = null;
-      if (mounted) setState(() { status = 'Could not connect'; error = e.toString().replaceFirst('Exception: ', ''); });
+      if (mounted) setState(() {
+        status = 'Could not connect';
+        error = e.toString().replaceFirst('Exception: ', '');
+      });
     }
   }
 
   Future<void> endCall() async {
     await call?.close();
-    if (mounted) setState(() { call = null; inCall = false; status = 'Call ended'; });
+    if (mounted) setState(() { call = null; inCall = false; muted = false; status = 'Call ended'; });
+  }
+
+  void toggleMute() {
+    final next = !muted;
+    call?.setMuted(next);
+    setState(() => muted = next);
   }
 
   @override
@@ -106,9 +100,10 @@ class _DialHomeState extends State<DialHome> {
     if (inCall) {
       return CallScreen(
         status: status,
-        automaticMode: automaticMode,
+        muted: muted,
+        onMute: toggleMute,
+        onDigit: (digit) => call?.sendKeypad(digit),
         onHangUp: endCall,
-        onBackground: () => SystemNavigator.pop(),
       );
     }
     return Scaffold(
@@ -119,11 +114,8 @@ class _DialHomeState extends State<DialHome> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(26, 24, 26, 28),
               children: [
-                GestureDetector(
-                  onTap: tapTitle,
-                  child: const Text('DIAL', textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 15, letterSpacing: 8, fontWeight: FontWeight.w800)),
-                ),
+                const Text('INSTANT DIAL', textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, letterSpacing: 6, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 70),
                 Container(
                   width: 92, height: 92,
@@ -131,8 +123,7 @@ class _DialHomeState extends State<DialHome> {
                   child: const Icon(Icons.call_rounded, size: 38, color: purple),
                 ),
                 const SizedBox(height: 28),
-                const Text('A call without
-phone numbers.', textAlign: TextAlign.center,
+                const Text('A call without\nphone numbers.', textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 34, height: 1.13, fontWeight: FontWeight.w700, letterSpacing: -.8)),
                 const SizedBox(height: 12),
                 const Text('You and your friend enter the same private code, then tap Dial to connect.',
@@ -145,33 +136,17 @@ phone numbers.', textAlign: TextAlign.center,
                   maxLength: 12,
                   style: const TextStyle(fontSize: 22, letterSpacing: 5, fontWeight: FontWeight.w600),
                   decoration: InputDecoration(
-                    counterText: '',
-                    hintText: 'CALL CODE',
-                    filled: true, fillColor: surface,
+                    counterText: '', hintText: 'CALL CODE', filled: true, fillColor: surface,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
                   ),
                 ),
-                if (automaticMode) ...[
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: introController,
-                    maxLines: 3,
-                    decoration: InputDecoration(
-                      labelText: 'Automatic opening message',
-                      hintText: 'This message will be spoken after the call connects.',
-                      filled: true, fillColor: surface,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
-                    ),
-                  ),
-                ],
                 if (error != null) Padding(
                   padding: const EdgeInsets.only(top: 12),
                   child: Text(error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.redAccent)),
                 ),
                 const SizedBox(height: 22),
                 SizedBox(height: 58, child: FilledButton.icon(
-                  onPressed: dial,
-                  icon: const Icon(Icons.call),
+                  onPressed: dial, icon: const Icon(Icons.call),
                   label: const Text('Dial', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                   style: FilledButton.styleFrom(backgroundColor: purple, foregroundColor: const Color(0xFF101014),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
@@ -179,7 +154,7 @@ phone numbers.', textAlign: TextAlign.center,
                 const SizedBox(height: 14),
                 Text(status, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white38, fontSize: 12)),
                 const SizedBox(height: 34),
-                const Text('Share your call code privately. Only people with the same code can join that call room.',
+                const Text('Share your call code privately. Only two people can join a room at once.',
                   textAlign: TextAlign.center, style: TextStyle(color: Colors.white30, fontSize: 11, height: 1.5)),
               ],
             ),
@@ -192,23 +167,18 @@ phone numbers.', textAlign: TextAlign.center,
 
 class CallScreen extends StatefulWidget {
   final String status;
-  final bool automaticMode;
+  final bool muted;
+  final VoidCallback onMute;
+  final ValueChanged<String> onDigit;
   final VoidCallback onHangUp;
-  final VoidCallback onBackground;
-  const CallScreen({super.key, required this.status, required this.automaticMode,
-    required this.onHangUp, required this.onBackground});
+  const CallScreen({super.key, required this.status, required this.muted,
+    required this.onMute, required this.onDigit, required this.onHangUp});
   @override
   State<CallScreen> createState() => _CallScreenState();
 }
 
 class _CallScreenState extends State<CallScreen> {
-  final speechController = TextEditingController();
   bool keypad = false;
-  bool muted = false;
-
-  @override
-  void dispose() { speechController.dispose(); super.dispose(); }
-
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(child: Padding(
@@ -218,36 +188,22 @@ class _CallScreenState extends State<CallScreen> {
         const CircleAvatar(radius: 54, backgroundColor: surface,
           child: Icon(Icons.person_rounded, size: 56, color: purple)),
         const SizedBox(height: 24),
-        const Text('Connected call', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w700)),
+        const Text('Call in progress', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w700)),
         const SizedBox(height: 8),
         Text(widget.status, style: const TextStyle(color: Colors.white54)),
         const Spacer(),
-        if (widget.automaticMode && !keypad) ...[
-          TextField(controller: speechController,
-            decoration: InputDecoration(hintText: 'Type to speak to the other person',
-              filled: true, fillColor: surface,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none)),
-            onSubmitted: (value) {
-              // TTS transport is intentionally not sent until the peer is informed and speech is enabled.
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Speech messaging will be enabled with the call service.')));
-              speechController.clear();
-            }),
-          const SizedBox(height: 12),
-        ],
-        if (keypad) _Keypad(onDigit: (digit) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Key $digit')));
-        }),
+        if (keypad) _Keypad(onDigit: widget.onDigit),
         Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-          _CallAction(icon: muted ? Icons.mic_off : Icons.mic, label: muted ? 'Unmute' : 'Mute',
-            onTap: () => setState(() => muted = !muted)),
+          _CallAction(icon: widget.muted ? Icons.mic_off : Icons.mic,
+            label: widget.muted ? 'Unmute' : 'Mute', onTap: widget.onMute),
           _CallAction(icon: Icons.dialpad, label: 'Number pad',
             onTap: () => setState(() => keypad = !keypad)),
-          _CallAction(icon: Icons.call_end, label: 'Close call', color: Colors.redAccent,
-            onTap: widget.onHangUp),
+          _CallAction(icon: Icons.call_end, label: 'Close call',
+            color: Colors.redAccent, onTap: widget.onHangUp),
         ]),
         const SizedBox(height: 18),
-        TextButton.icon(onPressed: widget.onBackground,
-          icon: const Icon(Icons.keyboard_arrow_down), label: const Text('Leave call screen')),
+        const Text('Both participants should know when call features are active.',
+          textAlign: TextAlign.center, style: TextStyle(color: Colors.white30, fontSize: 11)),
         const SizedBox(height: 10),
       ]),
     )),
@@ -289,31 +245,34 @@ class VoiceCall {
   final ValueChanged<String> onStatus;
   final VoidCallback onConnected;
   final VoidCallback onEnded;
+  final ValueChanged<String> onRemoteKeypad;
   WebSocket? socket;
   RTCPeerConnection? peer;
   MediaStream? localStream;
   final List<RTCIceCandidate> pendingCandidates = [];
   bool closed = false;
 
-  VoiceCall({required this.room, required this.onStatus, required this.onConnected, required this.onEnded});
+  VoiceCall({required this.room, required this.onStatus, required this.onConnected,
+    required this.onEnded, required this.onRemoteKeypad});
 
   Future<void> connect() async {
     onStatus('Finding your friend…');
     socket = await WebSocket.connect(signalUrl).timeout(const Duration(seconds: 12));
     socket!.listen(_onMessage, onDone: _socketEnded, onError: (_) => _socketEnded());
-    socket!.add(jsonEncode({'type':'join','room':room}));
     localStream = await navigator.mediaDevices.getUserMedia({'audio':true,'video':false});
     peer = await createPeerConnection({
-      'iceServers': [
-        {'urls':'stun:stun.l.google.com:19302'},
-      ],
+      'iceServers': [{'urls':'stun:stun.l.google.com:19302'}],
     });
     for (final track in localStream!.getAudioTracks()) {
       await peer!.addTrack(track, localStream!);
     }
     peer!.onIceCandidate = (candidate) {
       if (candidate.candidate != null) _send({'type':'signal','data':{
-        'kind':'candidate','candidate':candidate.toMap(),
+        'kind':'candidate','candidate':{
+          'candidate':candidate.candidate,
+          'sdpMid':candidate.sdpMid,
+          'sdpMLineIndex':candidate.sdpMLineIndex,
+        },
       }});
     };
     peer!.onConnectionState = (state) {
@@ -323,9 +282,11 @@ class VoiceCall {
         onStatus('Connection failed');
       }
     };
+    // Join only after the peer connection is ready to avoid racing the paired event.
+    socket!.add(jsonEncode({'type':'join','room':room}));
   }
 
-  void _onMessage(dynamic raw) async {
+  Future<void> _onMessage(dynamic raw) async {
     final message = jsonDecode(raw as String) as Map<String,dynamic>;
     switch (message['type']) {
       case 'waiting': onStatus('Waiting for your friend to dial…'); break;
@@ -351,16 +312,28 @@ class VoiceCall {
           for (final c in pendingCandidates) { await peer!.addCandidate(c); }
           pendingCandidates.clear();
         } else if (data['kind'] == 'candidate') {
-          final c = RTCIceCandidate.fromMap(Map<String,dynamic>.from(data['candidate']));
+          final cdata = Map<String,dynamic>.from(data['candidate'] as Map);
+          final c = RTCIceCandidate(cdata['candidate'] as String?, cdata['sdpMid'] as String?, cdata['sdpMLineIndex'] as int?);
           final description = await peer!.getRemoteDescription();
           if (description == null) { pendingCandidates.add(c); } else { await peer!.addCandidate(c); }
         }
+        break;
+      case 'keypad':
+        onRemoteKeypad(message['digit'] as String? ?? '');
         break;
       case 'room_full': onStatus('That call room already has two people.'); await close(); break;
       case 'peer_left': onStatus('The other person left the call.'); await close(); break;
       case 'error': onStatus('Call service error: ${message['message']}'); await close(); break;
     }
   }
+
+  void setMuted(bool value) {
+    for (final track in localStream?.getAudioTracks() ?? <MediaStreamTrack>[]) {
+      track.enabled = !value;
+    }
+  }
+
+  void sendKeypad(String digit) => _send({'type':'keypad','digit':digit});
 
   void _send(Map<String,dynamic> data) {
     if (socket?.readyState == WebSocket.open) socket!.add(jsonEncode(data));
@@ -373,7 +346,7 @@ class VoiceCall {
   Future<void> close() async {
     if (closed) return;
     closed = true;
-    try { _send({'type':'leave'}); } catch (_) {}
+    _send({'type':'leave'});
     await peer?.close();
     await localStream?.dispose();
     await socket?.close();
