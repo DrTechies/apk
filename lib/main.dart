@@ -60,8 +60,10 @@ class _DialHomeState extends State<DialHome> {
     }
     setState(() { error = null; status = 'Connecting…'; });
     try {
-      final mic = await Permission.microphone.request();
-      if (!mic.isGranted) throw Exception('Microphone permission is required for calls.');
+      if (Platform.isAndroid || Platform.isIOS) {
+        final mic = await Permission.microphone.request();
+        if (!mic.isGranted) throw Exception('Microphone permission is required for calls.');
+      }
       final next = VoiceCall(
         room: room,
         onStatus: (s) { if (mounted) setState(() => status = s); },
