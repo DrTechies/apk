@@ -1,45 +1,64 @@
-# Aura
+# Instant Dial
 
-A cross-platform AI chat app with a dashboard for plugins, skills, account settings, recent chats, and number-free calling.
+**Voice calls without phone numbers.** Both people enter the same private call code and tap **Dial**. The signaling service pairs them and WebRTC carries the audio directly when network conditions allow.
 
 ## Install
 
-Choose your platform:
+Builds are attached to GitHub Releases:
 
-<p>
-  <a href="https://github.com/DrTechies/apk/releases/latest/download/aura-android.apk"><img alt="Install for Android" src="https://img.shields.io/badge/Install-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white"></a>
-  <a href="https://github.com/DrTechies/apk/releases/latest/download/aura-ios.zip"><img alt="Install for iOS" src="https://img.shields.io/badge/Install-iOS-111111?style=for-the-badge&logo=apple&logoColor=white"></a>
-</p>
-<p>
-  <a href="https://github.com/DrTechies/apk/releases/latest/download/aura-windows.zip"><img alt="Install for Windows" src="https://img.shields.io/badge/Install-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white"></a>
-  <a href="https://github.com/DrTechies/apk/releases/latest/download/aura-macos.zip"><img alt="Install for macOS" src="https://img.shields.io/badge/Install-macOS-777777?style=for-the-badge&logo=apple&logoColor=white"></a>
-</p>
+- [Android APK](https://github.com/DrTechies/apk/releases/latest/download/instant-dial-android.apk)
+- [iOS IPA](https://github.com/DrTechies/apk/releases/latest/download/instant-dial-ios.ipa)
+- [Windows app (.exe)](https://github.com/DrTechies/apk/releases/latest/download/instant-dial-windows.zip)
+- [macOS app (.app)](https://github.com/DrTechies/apk/releases/latest/download/instant-dial-macos.zip)
 
-These links become available after the first tagged release. Android receives an APK. Windows and macOS receive packaged desktop builds. The iOS download is an unsigned app bundle: installing it on a physical iPhone requires Apple signing and provisioning. A signed iOS release can be produced after Apple Developer credentials are configured in GitHub Actions.
+The links work once a successful tagged release exists. iOS distribution requires Apple signing credentials; without them CI can compile an unsigned app but cannot produce an installable iPhone IPA. Configure the signing secrets described in the workflow before publishing iOS builds.
 
-## Current status
+## How calling works
 
-This repository currently contains the first Flutter UI scaffold. The chat screen is a UI prototype; it does not send prompts to an AI service yet. GitHub/Gmail OAuth, persistent accounts and chat history, and the calling/signaling backend still need implementation.
+1. Both people agree on a private call code and share it privately.
+2. Both enter the same code and tap **Dial**.
+3. The signaling server pairs the two participants.
+4. WebRTC negotiates a direct audio connection.
+
+The code is a room identifier, not a phone number. Anyone who knows it may attempt to join, so use a fresh, hard-to-guess code and don't post it publicly. Calls should only happen with both participants' knowledge and consent.
+
+## Run the signaling server
+
+Requires Go 1.23+.
+
+```sh
+cd server
+go mod tidy
+go run .
+```
+
+The server listens on port 8080. For devices outside your computer, deploy it behind HTTPS/WSS and set the app's endpoint at build time:
+
+```sh
+flutter build apk --release --dart-define=SIGNALING_URL=wss://your-host.example/ws
+```
+
+The default `ws://localhost:8080/ws` is for local development only. Android emulators can use `ws://10.0.2.2:8080/ws`; physical phones need a reachable server address.
 
 ## Build locally
 
-Install the Flutter SDK, then run:
+Install Flutter and the platform toolchains, then:
 
 ```sh
 flutter pub get
-flutter create --platforms=android,ios,windows,macos .
 flutter run
 ```
 
-## Releases
+Flutter builds Android, iOS, Windows, and macOS from this codebase. iOS and macOS builds require macOS with Xcode; Windows builds require Windows with Visual Studio C++ tools.
 
-Push a version tag such as `v0.1.0` to build platform packages and attach them to a GitHub Release:
+## Current implementation status
 
-```sh
-git tag v0.1.0
-git push origin v0.1.0
-```
+- Dial screen and shared-room-code flow: implemented.
+- WebRTC microphone/audio negotiation: implemented in the client.
+- WebSocket signaling server: implemented; it must be deployed and reachable for calls between devices.
+- Background-call notification, reliable TURN relay, account/friend discovery, TTS automation, and keypad-event transport: not implemented yet.
+- iOS App Store/TestFlight signing and Windows code signing: require publisher credentials.
 
-## Privacy and calling
+## Privacy
 
-Calls must be initiated and accepted knowingly by the participants. Audio, screenshots, location, and keypad activity are not collected covertly.
+The signaling server relays call setup messages only. Audio is negotiated peer-to-peer through WebRTC; network topology can vary. This starter server does not authenticate accounts or persist room codes. Do not use a room code as a substitute for identity verification.

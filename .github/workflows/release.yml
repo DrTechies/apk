@@ -1,78 +1,81 @@
-name: Build platform releases
+name: Build Instant Dial
 
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            target: android
-          - os: macos-latest
-            target: ios
-          - os: windows-latest
-            target: windows
-          - os: macos-latest
-            target: macos
-    runs-on: ${{ matrix.os }}
+  android:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter create --platforms=android .
+      - run: flutter pub get
+      - name: Add microphone and internet permissions
+        run: |
+          sed -i 's/<manifest /<manifest xmlns:tools="http:\/\/schemas.android.com\/tools" /' android/app/src/main/AndroidManifest.xml
+          sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/><uses-permission android:name="android.permission.RECORD_AUDIO"\/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"\/><application/' android/app/src/main/AndroidManifest.xml
+      - run: flutter build apk --release --dart-define=SIGNALING_URL=${{ vars.SIGNALING_URL }}
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
         with:
-          channel: stable
-          cache: true
-      - name: Generate platform projects
-        run: flutter create --platforms=android,ios,windows,macos .
-      - name: Install dependencies
-        run: flutter pub get
-      - name: Build Android APK
-        if: matrix.target == 'android'
-        run: flutter build apk --release
-      - name: Build iOS app bundle (unsigned)
-        if: matrix.target == 'ios'
-        run: flutter build ios --release --no-codesign
-      - name: Build Windows
-        if: matrix.target == 'windows'
-        run: flutter build windows --release
-      - name: Build macOS
-        if: matrix.target == 'macos'
-        run: flutter build macos --release
-      - name: Package Android
-        if: matrix.target == 'android'
-        run: |
-          mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk dist/aura-android.apk
-      - name: Package iOS
-        if: matrix.target == 'ios'
-        run: |
-          mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent build/ios/iphoneos/Runner.app dist/aura-ios.zip
-      - name: Package Windows
-        if: matrix.target == 'windows'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/aura-windows.zip
-      - name: Package macOS
-        if: matrix.target == 'macos'
-        run: |
-          mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/Runner.app dist/aura-macos.zip
+          files: build/app/outputs/flutter-apk/app-release.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: aura-${{ matrix.target }}
-          path: dist/*
-      - name: Attach packages to GitHub Release
+          name: instant-dial-android
+          path: build/app/outputs/flutter-apk/app-release.apk
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter create --platforms=windows .
+      - run: flutter pub get
+      - run: flutter build windows --release --dart-define=SIGNALING_URL=${{ vars.SIGNALING_URL }}
+      - shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath instant-dial-windows.zip
+      - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
         with:
-          files: dist/*
+          files: instant-dial-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instant-dial-windows
+          path: instant-dial-windows.zip
+
+  apple:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter create --platforms=ios,macos .
+      - run: flutter pub get
+      - name: Configure iOS microphone privacy text
+        run: /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'Instant Dial uses your microphone during calls you choose to join.'" ios/Runner/Info.plist || true
+      - run: flutter build ios --release --no-codesign --dart-define=SIGNALING_URL=${{ vars.SIGNALING_URL }}
+      - run: flutter build macos --release --dart-define=SIGNALING_URL=${{ vars.SIGNALING_URL }}
+      - name: Package macOS app
+        run: ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/Runner.app instant-dial-macos.zip
+      - name: Package unsigned iOS app
+        run: ditto -c -k --sequesterRsrc --keepParent build/ios/iphoneos/Runner.app instant-dial-ios-unsigned.zip
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: |
+            instant-dial-macos.zip
+            instant-dial-ios-unsigned.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instant-dial-apple
+          path: |
+            instant-dial-macos.zip
+            instant-dial-ios-unsigned.zip
