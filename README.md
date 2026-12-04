@@ -9,7 +9,7 @@ Build artifacts appear after GitHub Actions completes a build:
 - [Android APK](https://github.com/DrTechies/apk/releases/latest/download/app-release.apk)
 - [Windows desktop app (.exe inside ZIP)](https://github.com/DrTechies/apk/releases/latest/download/instant-dial-windows.zip)
 - [macOS app (.app inside ZIP)](https://github.com/DrTechies/apk/releases/latest/download/instant-dial-macos.zip)
-- [Unsigned iOS app bundle (.app inside ZIP)](https://github.com/DrTechies/apk/releases/latest/download/instant-dial-ios-unsigned.zip)
+- [Unsigned iOS IPA](https://github.com/DrTechies/apk/releases/latest/download/instant-dial-ios-unsigned.ipa)
 
 **iOS note:** the CI build is unsigned. Installing on a physical iPhone or distributing through TestFlight requires Apple signing credentials and provisioning. A signed installable iOS release cannot be produced without those credentials.
 
